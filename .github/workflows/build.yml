@@ -1,0 +1,92 @@
+name: Build Mahjong Engines (Win x64 Py3.12)
+
+on:
+  workflow_dispatch: # 允许你在网页上手动点击按钮运行
+
+jobs:
+  build-mortal-4p:
+    name: Build 4P libriichi (Mortal)
+    runs-on: windows-latest
+    steps:
+      - name: Setup Python 3.12 (match Akagi bundled runtime)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Clone Equim-chan/Mortal
+        shell: pwsh
+        run: git clone --depth 1 https://github.com/Equim-chan/Mortal.git mortal
+
+      - name: Compile libriichi for Windows Python 3.12
+        shell: pwsh
+        working-directory: mortal
+        env:
+          PYO3_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: |
+          $env:PYO3_PYTHON = (Get-Command python).Source
+          Write-Host "Using Python: $env:PYO3_PYTHON"
+          cargo build -p libriichi --lib --release
+          New-Item -ItemType Directory -Force -Path ../out_4p | Out-Null
+          $dll = Get-ChildItem target/release/*riichi*.dll | Select-Object -First 1
+          if (-not $dll) { throw "No riichi dll found in target/release" }
+          Copy-Item $dll.FullName ../out_4p/libriichi.pyd
+          Get-ChildItem ../out_4p
+
+      - name: Upload 4P libriichi.pyd
+        uses: actions/upload-artifact@v4
+        with:
+          name: mortal-4p-libriichi-win-py312
+          path: out_4p/
+
+  build-hakugin-3p:
+    name: Build 3P Hakugin Engine
+    runs-on: windows-latest
+    steps:
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Clone sanma-mahjong-ai-hakugin
+        shell: pwsh
+        run: git clone --depth 1 https://github.com/Nagarashima/sanma-mahjong-ai-hakugin.git hakugin
+
+      - name: Inspect and build Rust extension
+        shell: pwsh
+        working-directory: hakugin
+        run: |
+          $env:PYO3_PYTHON = (Get-Command python).Source
+          Write-Host "Repo top-level:"
+          Get-ChildItem -Name
+          New-Item -ItemType Directory -Force -Path ../out_3p | Out-Null
+
+          # 查找仓库里的 Cargo.toml 并尝试用 maturin 或 cargo 编译
+          $cargoFiles = Get-ChildItem -Recurse -Filter Cargo.toml -Depth 3
+          $cargoFiles | ForEach-Object { Write-Host "Found Cargo.toml: $($_.FullName)" }
+
+          if ($cargoFiles.Count -gt 0) {
+            pip install maturin
+            foreach ($cf in $cargoFiles) {
+              $dir = $cf.DirectoryName
+              Write-Host "Trying build in $dir"
+              Push-Location $dir
+              maturin build --release -i $env:PYO3_PYTHON -o $PSScriptRoot/../../out_3p 2>&1 | Out-Host
+              if ($LASTEXITCODE -ne 0) {
+                cargo build --lib --release 2>&1 | Out-Host
+                Get-ChildItem target/release/*.dll -ErrorAction SilentlyContinue | ForEach-Object {
+                  Copy-Item $_.FullName (Join-Path (Resolve-Path "$env:GITHUB_WORKSPACE/out_3p") ($_.BaseName + ".pyd"))
+                }
+              }
+              Pop-Location
+            }
+          }
+          Get-ChildItem ../out_3p
+
+      - name: Upload 3P Hakugin artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hakugin-3p-engine-win-py312
+          path: out_3p/
+          if-no-files-found: warn
