@@ -38,8 +38,7 @@ jobs:
         with:
           name: mortal-4p-libriichi-win-py312
           path: out_4p/
-
-  build-hakugin-3p:
+ build-hakugin-3p:
     name: Build 3P Hakugin Engine
     runs-on: windows-latest
     steps:
@@ -53,40 +52,24 @@ jobs:
         shell: pwsh
         run: git clone --depth 1 https://github.com/Nagarashima/sanma-mahjong-ai-hakugin.git hakugin
 
-      - name: Inspect and build Rust extension
+      - name: Build 3P libriichi wheel
         shell: pwsh
-        working-directory: hakugin
         run: |
           $env:PYO3_PYTHON = (Get-Command python).Source
-          Write-Host "Repo top-level:"
-          Get-ChildItem -Name
-          New-Item -ItemType Directory -Force -Path ../out_3p | Out-Null
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "out_3p"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-          # 查找仓库里的 Cargo.toml 并尝试用 maturin 或 cargo 编译
-          $cargoFiles = Get-ChildItem -Recurse -Filter Cargo.toml -Depth 3
-          $cargoFiles | ForEach-Object { Write-Host "Found Cargo.toml: $($_.FullName)" }
+          pip install maturin
+          Push-Location hakugin/libriichi
+          maturin build --release -i $env:PYO3_PYTHON -o $outDir
+          Pop-Location
 
-          if ($cargoFiles.Count -gt 0) {
-            pip install maturin
-            foreach ($cf in $cargoFiles) {
-              $dir = $cf.DirectoryName
-              Write-Host "Trying build in $dir"
-              Push-Location $dir
-              maturin build --release -i $env:PYO3_PYTHON -o $PSScriptRoot/../../out_3p 2>&1 | Out-Host
-              if ($LASTEXITCODE -ne 0) {
-                cargo build --lib --release 2>&1 | Out-Host
-                Get-ChildItem target/release/*.dll -ErrorAction SilentlyContinue | ForEach-Object {
-                  Copy-Item $_.FullName (Join-Path (Resolve-Path "$env:GITHUB_WORKSPACE/out_3p") ($_.BaseName + ".pyd"))
-                }
-              }
-              Pop-Location
-            }
-          }
-          Get-ChildItem ../out_3p
+          # 顺手把推理代码目录也拷出来，方便后面接入 Akagi
+          Copy-Item -Recurse hakugin/mortal (Join-Path $outDir "mortal")
+          Get-ChildItem $outDir
 
       - name: Upload 3P Hakugin artifacts
         uses: actions/upload-artifact@v4
         with:
           name: hakugin-3p-engine-win-py312
           path: out_3p/
-          if-no-files-found: warn
