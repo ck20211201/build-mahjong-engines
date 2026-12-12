@@ -38,7 +38,8 @@ jobs:
         with:
           name: mortal-4p-libriichi-win-py312
           path: out_4p/
- build-hakugin-3p:
+          
+  build-hakugin-3p:
     name: Build 3P Hakugin Engine
     runs-on: windows-latest
     steps:
